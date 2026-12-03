@@ -113,8 +113,12 @@ export function panelPayload(kind,cfg,spec={},connection=null) {
     title='REGRAS | '+cfg.botName.toUpperCase();
     description='Para acessar as regras da cidade, clique no botão abaixo. Leia o regulamento antes de iniciar sua história e consulte-o sempre que precisar.\n\n*Equipe Administrativa • '+cfg.botName+'*';
     const rulesUrl=safeHttpUrl(cfg.rulesUrl, true);
-    const rulesButton=rulesUrl
-      ?new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('📘 Livro de Regras').setURL(rulesUrl)
+    const panelRulesUrl=safeHttpUrl(spec.link, true);
+    // Um painel de regras deve ter apenas um botão de acesso. Se o link foi
+    // informado na edição do próprio painel, ele substitui o rulesUrl global.
+    const effectiveRulesUrl=panelRulesUrl||rulesUrl;
+    const rulesButton=effectiveRulesUrl
+      ?new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('📘 Livro de Regras').setURL(effectiveRulesUrl)
       :btn('rules:unconfigured','📘 Livro de Regras').setDisabled(true);
     components=[row(rulesButton)];
   } else if(kind==='conexao') {
@@ -145,7 +149,7 @@ export function panelPayload(kind,cfg,spec={},connection=null) {
   const thumbPath=Object.hasOwn(spec,'thumbPath')?spec.thumbPath:thumbnail;
   if(imagePath&&fs.existsSync(imagePath)) {files.push(new AttachmentBuilder(imagePath,{name:'painel'+path.extname(imagePath)}));embed.setImage('attachment://painel'+path.extname(imagePath));}
   if(thumbPath&&fs.existsSync(thumbPath)) {files.push(new AttachmentBuilder(thumbPath,{name:'canto'+path.extname(thumbPath)}));embed.setThumbnail('attachment://canto'+path.extname(thumbPath));}
-  const customLink=safeHttpUrl(spec.link, true);
+  const customLink=kind==='regras'?null:safeHttpUrl(spec.link, true);
   if(customLink) components.push(row(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(spec.button||'Abrir').setURL(customLink)));
   if(Array.isArray(spec.buttons)&&spec.buttons.length) {
     const validButtons=spec.buttons.slice(0,5).map(b=>({button:b,url:safeHttpUrl(b?.link,true)})).filter(item=>item.url);
