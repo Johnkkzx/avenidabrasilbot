@@ -16,6 +16,7 @@ import {installExtendedFeatures} from './extended.mjs';
 import {buildRuntimeConfig} from './configuration.mjs';
 import {startRenameWebhook} from './rename-webhook.mjs';
 import {installAdminInterfaces} from './admin-ui.mjs';
+import {parseHttpUrl} from './url-utils.mjs';
 import {managementRoleIds,staffPointRoleIds,ticketCategoryId,ticketStaffRoleIds,isRestrictedTicketHistory,generalLogRoleIds} from './ticket-policy.mjs';
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'));
@@ -966,15 +967,17 @@ async function closeTicket(i,id,reason) {
   });
 }
 // ---------------- Panels / configuration ----------------
-const httpUrl=(value,httpsOnly=true)=>{const url=new URL(value);if(!(httpsOnly?['https:']:['http:','https:']).includes(url.protocol))throw Error('Use uma URL '+(httpsOnly?'HTTPS':'HTTP ou HTTPS')+' válida.');return url.toString();};
+const httpUrl=(value,httpsOnly=true)=>parseHttpUrl(value,{httpsOnly,label:'URL'});
 async function imageAttachment(attachment,label) {
   if(!attachment)return null;
   if(attachment.size>5*1024*1024)throw Error('A imagem deve ter até 5 MB.');
   const ext=path.extname(attachment.name).toLowerCase();
   if(!['.png','.jpg','.jpeg','.gif','.webp'].includes(ext))throw Error('Use PNG, JPG, GIF ou WEBP.');
-  const url=new URL(attachment.url);
-  if(!['cdn.discordapp.com','media.discordapp.net'].includes(url.hostname))throw Error('Use um anexo enviado pelo Discord.');
-  const response=await fetch(url,{signal:AbortSignal.timeout(15000)});
+  const url=parseHttpUrl(attachment.url,{httpsOnly:true,label:'Link do anexo'});
+  if(!url)throw Error('Não foi possível identificar o link do anexo enviado.');
+  const parsedUrl=new URL(url);
+  if(!['cdn.discordapp.com','media.discordapp.net'].includes(parsedUrl.hostname))throw Error('Use um anexo enviado pelo Discord.');
+  const response=await fetch(parsedUrl,{signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error('Falha ao baixar a imagem do Discord.');
   const bytes=Buffer.from(await response.arrayBuffer());if(bytes.length>5*1024*1024)throw Error('Imagem grande demais.');
   fs.mkdirSync('data/assets',{recursive:true});const filename=`data/assets/${label}-${Date.now()}${ext}`;

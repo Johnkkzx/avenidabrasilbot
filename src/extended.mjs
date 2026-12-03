@@ -10,6 +10,7 @@ import {
 import { ticketStaffRoleIds, supervisorAndAboveRoleIds } from './ticket-policy.mjs';
 import { memberRoleIds, memberHasAnyRole, isSendableTextChannel } from './core.mjs';
 import { parseReminderDate } from './reminder-time.mjs';
+import { parseHttpUrl, safeHttpUrl } from './url-utils.mjs';
 
 const row = (...components) => new ActionRowBuilder().addComponents(...components);
 const button = (customId, label, style = ButtonStyle.Secondary) =>
@@ -129,7 +130,9 @@ export function installExtendedFeatures({ client, db, getGuild, getConfig, saveC
     if (attachment.size > 5 * 1024 * 1024) throw Error('O arquivo deve ter até 5 MB.');
     const ext = path.extname(attachment.name ?? '').toLowerCase();
     if (!['.png', '.jpg', '.jpeg', '.gif', '.webp'].includes(ext)) throw Error('Use PNG, JPG, GIF ou WEBP.');
-    const url = new URL(attachment.url);
+    const attachmentUrl = parseHttpUrl(attachment.url, { httpsOnly: true, label: 'Link do anexo' });
+    if (!attachmentUrl) throw Error('Não foi possível identificar o link do anexo enviado.');
+    const url = new URL(attachmentUrl);
     if (!['cdn.discordapp.com', 'media.discordapp.net'].includes(url.hostname)) throw Error('O anexo precisa vir do Discord.');
     const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw Error('Não foi possível baixar o anexo.');
@@ -142,9 +145,7 @@ export function installExtendedFeatures({ client, db, getGuild, getConfig, saveC
   }
   function imageUrl(value, label) {
     if (!value) return null;
-    const url = new URL(value);
-    if (url.protocol !== 'https:') throw Error(`${label} deve utilizar HTTPS.`);
-    return url.toString();
+    return parseHttpUrl(value, { httpsOnly: true, label });
   }
   async function logPunishment(type, user, gameId, reason, duration, details, channelId, responsible) {
     const target = await getTextChannel(channelId);
@@ -280,9 +281,9 @@ export function installExtendedFeatures({ client, db, getGuild, getConfig, saveC
       .setDescription(clean(description, 3500)).setTimestamp(new Date());
     const files = [];
     if (conf.imagePath && fs.existsSync(conf.imagePath)) { const name = path.basename(conf.imagePath); files.push(new AttachmentBuilder(conf.imagePath, { name })); embed.setImage(`attachment://${name}`); }
-    else if (conf.image && /^https:\/\//i.test(conf.image)) embed.setImage(conf.image);
+    else { const image = safeHttpUrl(conf.image, true); if (image) embed.setImage(image); }
     if (conf.thumbPath && fs.existsSync(conf.thumbPath)) { const name = path.basename(conf.thumbPath); files.push(new AttachmentBuilder(conf.thumbPath, { name })); embed.setThumbnail(`attachment://${name}`); }
-    else if (conf.thumbnail && /^https:\/\//i.test(conf.thumbnail)) embed.setThumbnail(conf.thumbnail);
+    else { const thumbnail = safeHttpUrl(conf.thumbnail, true); if (thumbnail) embed.setThumbnail(thumbnail); }
     await channel.send({ embeds: [embed], files, allowedMentions: { users: [member.id] } });
     return true;
   }

@@ -3,6 +3,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder,StringSelectMenu
 import fs from 'node:fs';
 import path from 'node:path';
 import {commands} from './commands.mjs';
+import {safeHttpUrl} from './url-utils.mjs';
 export const types={suporte:'🎧 Suporte',financeiro:'💰 Financeiro',recurso_banimento:'⚖️ Recorrer banimento',denuncia:'🚨 Denúncias',denuncia_staff:'🛡️ Denúncias Staff',parceria:'🤝 Parcerias',comunidade:'🏘️ Assumir comunidade'};
 export const btn=(id,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 export const row=(...items)=>new ActionRowBuilder().addComponents(...items);
@@ -111,12 +112,17 @@ export function panelPayload(kind,cfg,spec={},connection=null) {
   } else if(kind==='regras') {
     title='REGRAS | '+cfg.botName.toUpperCase();
     description='Para acessar as regras da cidade, clique no botão abaixo. Leia o regulamento antes de iniciar sua história e consulte-o sempre que precisar.\n\n*Equipe Administrativa • '+cfg.botName+'*';
-    components=[row(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('📘 Livro de Regras').setURL(cfg.rulesUrl))];
+    const rulesUrl=safeHttpUrl(cfg.rulesUrl, true);
+    const rulesButton=rulesUrl
+      ?new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('📘 Livro de Regras').setURL(rulesUrl)
+      :btn('rules:unconfigured','📘 Livro de Regras').setDisabled(true);
+    components=[row(rulesButton)];
   } else if(kind==='conexao') {
     title=cfg.cityName;
     description='Prepare seu passaporte para entrar na cidade.';
-    const connect=cfg.connectUrl
-      ?new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('🔗 Conectar').setURL(cfg.connectUrl)
+    const connectUrl=safeHttpUrl(cfg.connectUrl, true);
+    const connect=connectUrl
+      ?new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('🔗 Conectar').setURL(connectUrl)
       :btn('connection:disabled','🔗 Conectar').setDisabled(true);
     components=[row(connect)];
   } else {
@@ -139,7 +145,11 @@ export function panelPayload(kind,cfg,spec={},connection=null) {
   const thumbPath=Object.hasOwn(spec,'thumbPath')?spec.thumbPath:thumbnail;
   if(imagePath&&fs.existsSync(imagePath)) {files.push(new AttachmentBuilder(imagePath,{name:'painel'+path.extname(imagePath)}));embed.setImage('attachment://painel'+path.extname(imagePath));}
   if(thumbPath&&fs.existsSync(thumbPath)) {files.push(new AttachmentBuilder(thumbPath,{name:'canto'+path.extname(thumbPath)}));embed.setThumbnail('attachment://canto'+path.extname(thumbPath));}
-  if(spec.link) components.push(row(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(spec.button||'Abrir').setURL(spec.link)));
-  if(Array.isArray(spec.buttons)&&spec.buttons.length) components.push(row(...spec.buttons.slice(0,5).map(b=>new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(b.label).slice(0,80)).setURL(b.link))));
+  const customLink=safeHttpUrl(spec.link, true);
+  if(customLink) components.push(row(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(spec.button||'Abrir').setURL(customLink)));
+  if(Array.isArray(spec.buttons)&&spec.buttons.length) {
+    const validButtons=spec.buttons.slice(0,5).map(b=>({button:b,url:safeHttpUrl(b?.link,true)})).filter(item=>item.url);
+    if(validButtons.length) components.push(row(...validButtons.map(({button:b,url})=>new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(String(b.label||'Abrir').slice(0,80)).setURL(url))));
+  }
   return {embeds:[embed],components,files,allowedMentions:{parse:[]}};
 }

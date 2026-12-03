@@ -1,4 +1,5 @@
 import { isSendableTextChannel } from './core.mjs';
+import { parseHttpUrl } from './url-utils.mjs';
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags,
   ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder,
@@ -224,8 +225,9 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
       const status = i.fields.getTextInputValue('status').trim();
       const rr = i.fields.getTextInputValue('rr').trim();
       if (address && !/^[a-z0-9.\-:\[\]]+$/i.test(address)) return respond(i, 'Endereço FiveM inválido. Use host:porta.');
-      for (const [value, label] of [[connect, 'URL de conexão'], [status, 'Endpoint de status']]) if (value && !/^https?:\/\//i.test(value)) return respond(i, `${label} deve começar com http:// ou https://.`);
-      next.serverAddress = address; next.connectUrl = connect; next.statusEndpoint = status; next.nextRR = rr;
+      try { next.connectUrl = parseHttpUrl(connect, { httpsOnly: true, label: 'URL de conexão' }) ?? ''; next.statusEndpoint = parseHttpUrl(status, { httpsOnly: false, label: 'Endpoint de status' }) ?? ''; }
+      catch (error) { return respond(i, error.message); }
+      next.serverAddress = address; next.nextRR = rr;
     } else if (type === 'welcome') {
       const previous = db.setting('welcomeConfig', {});
       const title = i.fields.getTextInputValue('title').trim();
@@ -234,25 +236,30 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
       const image = i.fields.getTextInputValue('image').trim();
       const thumbnail = i.fields.getTextInputValue('thumbnail').trim();
       if (color && !/^#[0-9a-f]{6}$/i.test(color)) return respond(i, 'Cor inválida. Use #e31b23.');
-      for (const [value, label] of [[image, 'Imagem'], [thumbnail, 'Miniatura']]) if (value && !/^https:\/\//i.test(value)) return respond(i, `${label} deve utilizar HTTPS.`);
+      let validImage = ''; let validThumbnail = '';
+      try { validImage = parseHttpUrl(image, { httpsOnly: true, label: 'Imagem' }) ?? ''; validThumbnail = parseHttpUrl(thumbnail, { httpsOnly: true, label: 'Miniatura' }) ?? ''; }
+      catch (error) { return respond(i, error.message); }
       const channelId = next.channels.welcome || '';
-      db.set('welcomeConfig', { ...previous, enabled: Boolean(channelId), channelId, title, message, color, image, thumbnail });
+      db.set('welcomeConfig', { ...previous, enabled: Boolean(channelId), channelId, title, message, color, image: validImage, thumbnail: validThumbnail });
     } else if (type === 'integration') {
       const endpoint = i.fields.getTextInputValue('endpoint').trim();
       const rr = i.fields.getTextInputValue('rr').trim();
-      if (endpoint && !/^https?:\/\//i.test(endpoint)) return respond(i, 'Endpoint deve começar com http:// ou https://.');
-      next.qboxBridgeUrl = endpoint; next.nextRR = rr;
+      try { next.qboxBridgeUrl = parseHttpUrl(endpoint, { httpsOnly: false, label: 'Endpoint' }) ?? ''; }
+      catch (error) { return respond(i, error.message); }
+      next.nextRR = rr;
     } else {
       const city = i.fields.getTextInputValue('city').trim();
       const bot = i.fields.getTextInputValue('bot').trim();
       const color = i.fields.getTextInputValue('color').trim();
       const rules = i.fields.getTextInputValue('rules').trim();
       if (color && !/^#[0-9a-f]{6}$/i.test(color)) return respond(i, 'Cor inválida.');
-      if (rules && !/^https:\/\//i.test(rules)) return respond(i, 'O link das regras deve usar HTTPS.');
+      let validRules = '';
+      try { validRules = parseHttpUrl(rules, { httpsOnly: true, label: 'Link das regras' }) ?? ''; }
+      catch (error) { return respond(i, error.message); }
       if (city) next.cityName = city;
       if (bot) next.botName = bot;
       if (color) next.color = color;
-      next.rulesUrl = rules;
+      next.rulesUrl = validRules;
     }
     await save(next);
     await audit('Configurações atualizadas pelo /menu', { secao: type, responsavel: i.user.id });
@@ -387,7 +394,8 @@ Esta ação não pode ser desfeita.`)],
     const color = i.fields.getTextInputValue('color').trim();
     const link = i.fields.getTextInputValue('link').trim();
     if (color && !/^#[0-9a-f]{6}$/i.test(color)) return respond(i, 'Cor inválida. Use o formato #e31b23.');
-    if (link && !/^https:\/\//i.test(link)) return respond(i, 'O link do botão precisa começar com https://.');
+    try { if (link) parseHttpUrl(link, { httpsOnly: true, label: 'Link do botão' }); }
+    catch (error) { return respond(i, error.message); }
     const spec = { ...(existing ? JSON.parse(existing.spec || '{}') : {}),
       title: i.fields.getTextInputValue('title').trim(),
       text: i.fields.getTextInputValue('description').trim(),
