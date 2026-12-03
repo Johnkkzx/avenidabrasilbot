@@ -18,7 +18,10 @@ const block = (source, start, end) => {
 test('/painel oferece criação, edição não destrutiva e listagem em uma única interface', () => {
   assert.match(admin, /panelui:create/);
   assert.match(admin, /panelui:edit/);
-  assert.doesNotMatch(admin, /panelui:delete|confirmdelete/);
+  assert.match(admin, /panelui:delete/);
+  assert.match(admin, /panelui:confirmdelete/);
+  assert.match(admin, /DELETE FROM panels WHERE id=\?/);
+  assert.match(admin, /message\.delete\(\)/);
   assert.match(admin, /panelui:list/);
   assert.match(admin, /updatePanel\(existing, spec\)/);
   assert.match(admin, /ChannelSelectMenuBuilder/);

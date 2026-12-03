@@ -279,10 +279,10 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
 
   function panelHomePayload() {
     return {
-      embeds: [embed('🧩 CENTRAL DE PAINÉIS', 'Gerencie os painéis publicados pelo Avenida Brasil.\n\n**＋ Criar painel** — escolha o tipo, canal e personalize a mensagem.\n**✏️ Editar painel** — selecione um painel existente e altere seu conteúdo. A mensagem original será atualizada no mesmo canal, sem criar cópia.\n**📋 Listar painéis** — consulte canal, status e identificação de cada painel.\n\n🔒 Os painéis existentes e seus registros serão preservados. Esta central não oferece exclusão de painéis.')],
+      embeds: [embed('🧩 CENTRAL DE PAINÉIS', 'Gerencie os painéis publicados pelo Avenida Brasil.\n\n**＋ Criar painel** — escolha o tipo, canal e personalize a mensagem.\n**✏️ Editar painel** — selecione um painel existente e altere seu conteúdo. A mensagem original será atualizada no mesmo canal, sem criar cópia.\n**📋 Listar painéis** — consulte canal, status e identificação de cada painel.\n**🗑️ Excluir painel** — remova somente o painel escolhido, com confirmação antes da ação. Históricos e dados dos sistemas não serão apagados.')],
       components: [
         row(button('panelui:create', '＋ Criar painel', ButtonStyle.Success), button('panelui:edit', '✏️ Editar existente', ButtonStyle.Primary)),
-        row(button('panelui:list', '📋 Ver painéis publicados'))
+        row(button('panelui:list', '📋 Ver painéis publicados'), button('panelui:delete', '🗑️ Excluir painel', ButtonStyle.Danger))
       ]
     };
   }
@@ -308,7 +308,7 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
       components.push(row(button('panelui:home', 'Voltar')));
       return respond(i, { embeds: [embed(`PAINÉIS REGISTRADOS • ${currentPage + 1}/${pages}`, details)], components });
     }
-    const select = new StringSelectMenuBuilder().setCustomId(`panelui:select:${mode}:${currentPage}`).setPlaceholder('Selecione o painel que deseja editar…')
+    const select = new StringSelectMenuBuilder().setCustomId(`panelui:select:${mode}:${currentPage}`).setPlaceholder(mode === 'delete' ? 'Selecione o painel que deseja excluir…' : 'Selecione o painel que deseja editar…')
       .addOptions(panels.map(panel => ({
         label: `${panelTypes.find(item => item[0] === panel.kind)?.[1] ?? humanize(panel.kind)} • #${panel.id}`.slice(0, 100),
         value: String(panel.id),
@@ -317,8 +317,46 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
     components.push(row(select));
     if (pages > 1) components.push(row(button(`panelui:page:${mode}:${currentPage - 1}`, '◀ Anterior').setDisabled(currentPage === 0), button(`panelui:page:${mode}:${currentPage + 1}`, 'Próxima ▶').setDisabled(currentPage >= pages - 1)));
     components.push(row(button('panelui:home', 'Voltar')));
-    return respond(i, { embeds: [embed(`${mode === 'edit' ? 'ESCOLHA UM PAINEL PARA EDITAR' : 'PAINÉIS PUBLICADOS'} • ${currentPage + 1}/${pages}`, details)], components });
+    return respond(i, { embeds: [embed(`${mode === 'edit' ? 'ESCOLHA UM PAINEL PARA EDITAR' : mode === 'delete' ? 'ESCOLHA UM PAINEL PARA EXCLUIR' : 'PAINÉIS PUBLICADOS'} • ${currentPage + 1}/${pages}`, details)], components });
   }
+  async function confirmPanelDeletion(i, panelId) {
+    const panel = db.get('SELECT * FROM panels WHERE id=?', panelId);
+    if (!panel) return respond(i, 'Esse painel não existe mais no cadastro. Atualize a lista.');
+    const panelName = panelTypes.find(item => item[0] === panel.kind)?.[1] ?? humanize(panel.kind);
+    return respond(i, {
+      embeds: [embed('⚠️ CONFIRMAR EXCLUSÃO DO PAINEL', `Você está prestes a excluir **${panelName} • Painel #${panel.id}**.
+
+Canal: <#${panel.channel_id}>
+Mensagem: ${panel.message_id ? `\`${panel.message_id}\`` : 'Não registrada'}
+
+A mensagem publicada e o registro deste painel serão removidos. **Históricos de tickets, candidaturas, logs e demais dados do sistema serão preservados.**
+
+Esta ação não pode ser desfeita.`)],
+      components: [row(button(`panelui:confirmdelete:${panel.id}`, 'Sim, excluir painel', ButtonStyle.Danger), button('panelui:delete', 'Cancelar', ButtonStyle.Secondary))]
+    });
+  }
+  async function deletePanel(i, panelId) {
+    const panel = db.get('SELECT * FROM panels WHERE id=?', panelId);
+    if (!panel) return respond(i, 'Esse painel já foi removido.');
+    if (panel.message_id) {
+      const channel = await getGuild().channels.fetch(panel.channel_id).catch(() => null);
+      if (!channel?.messages?.fetch) return respond(i, 'Não consegui acessar o canal do painel. O registro foi preservado; confira as permissões do bot.');
+      let message;
+      try { message = await channel.messages.fetch(panel.message_id); }
+      catch (error) {
+        if (Number(error.code) !== 10008) return respond(i, `Não consegui localizar/acessar a mensagem com segurança. O registro foi preservado. Erro: ${String(error.message || error).slice(0, 200)}`);
+      }
+      if (message) {
+        if (message.author?.id !== client.user.id) return respond(i, 'Por segurança, não excluí nada: a mensagem registrada não pertence a este bot. O cadastro foi preservado.');
+        try { await message.delete(); }
+        catch (error) { return respond(i, `Não consegui excluir a mensagem no Discord. O registro foi preservado. Erro: ${String(error.message || error).slice(0, 250)}`); }
+      }
+    }
+    db.run('DELETE FROM panels WHERE id=?', panel.id);
+    await audit('Painel excluído', { painel: panel.id, funcionalidade: panel.kind, canal: panel.channel_id, responsavel: i.user.id });
+    return respond(i, { content: `🗑️ Painel **${humanize(panel.kind)} • #${panel.id}** excluído. Os históricos e dados dos sistemas foram preservados.`, components: [row(button('panelui:home', 'Voltar à central'))] });
+  }
+
   async function createPanelTypeMenu(i) {
     const select = new StringSelectMenuBuilder().setCustomId('panelui:type').setPlaceholder('Qual painel você quer criar?')
       .addOptions(panelTypes.map(([value, label]) => ({ label, value, description: `Criar painel: ${label}`.slice(0, 100) })));
@@ -421,7 +459,7 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
       const parts = i.customId.split(':'); const action = parts[1];
       if (action === 'home') return respond(i, panelHomePayload());
       if (action === 'create') return createPanelTypeMenu(i);
-      if (action === 'edit' || action === 'list') return listPanels(i, action, 0);
+      if (action === 'edit' || action === 'list' || action === 'delete') return listPanels(i, action, 0);
       if (action === 'page') return listPanels(i, parts[2], Number(parts[3]));
       if (action === 'type' && i.isStringSelectMenu()) return showPanelChannelPicker(i, i.values[0]);
       if (action === 'channel' && i.isChannelSelectMenu()) {
@@ -437,7 +475,9 @@ export function installAdminInterfaces({ client, db, getGuild, getConfig, saveCo
         const panel = db.get('SELECT * FROM panels WHERE id=?', id);
         if (!panel) return respond(i, 'Painel não encontrado. Atualize a lista.');
         if (mode === 'edit') return panelModal(i, panel.kind, panel.channel_id, panel);
+        if (mode === 'delete') return confirmPanelDeletion(i, id);
       }
+      if (action === 'confirmdelete') return deletePanel(i, Number(parts[2]));
       if (action === 'savecreate' && i.isModalSubmit()) return savePanel(i, parts[2], parts[3]);
       if (action === 'saveedit' && i.isModalSubmit()) {
         const panel = db.get('SELECT * FROM panels WHERE id=?', Number(parts[2]));
